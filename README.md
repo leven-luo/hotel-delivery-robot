@@ -22,8 +22,8 @@ learning algorithm (PPO) are extensions if time permits.
 
 | Part | State |
 | --- | --- |
-| Simulator v0 (this code) | Servo and chassis-tilt models, route generator (acceleration, braking, turns, bumps, curriculum level), gravity-feedforward controllers with command preview, Gymnasium environment, SAC/PPO training and evaluation scripts, unit tests and CI. Speed profiles are prescribed and the payload is an earlier liquid-slosh model. |
-| Next (in progress) | Closed-loop speed: policy target speed -> vehicle speed within acceleration limits -> position along the route -> doorway distance, pedestrian visibility, collision and arrival. First scenario: one corridor with one blind doorway. Cup tipping/sliding model. |
+| Simulator v0 | Servo and chassis-tilt models, prescribed route generator, liquid-slosh payload, tray-only Gymnasium env (`sim/core.py`, `sim/tray_env.py`). Kept for reference; superseded by v1. |
+| Simulator v1 (current) | Closed-loop speed: policy target speed -> speed loop with acceleration limits and drive lag -> position along the route -> doorway distance, pedestrian visibility, collision and arrival. Corridor with one turn and one doorway (blind or open), a pedestrian who may step out, a shared emergency-brake rule, door-threshold bumps, and a rigid-body rocking model of a freestanding tall cup with a tip-over event (`sim/delivery.py`, `sim/cup.py`, `sim/delivery_env.py`). SAC training and held-out evaluation for groups A/B/C (`rl/train_delivery.py`, `rl/evaluate_delivery.py`). |
 | Hardware (planned) | IMU, battery and wireless module fixed inside the cup and a second IMU on the tray; two-axis 3D-printed gimbal. Chassis and servo models (candidates: Waveshare UGV02, DS3218) and purchase status to be confirmed by the hardware lead. |
 
 **Payload criterion: cup tip-over.** Each episode records a tip label (0/1), the
@@ -50,20 +50,40 @@ policy chooses speed and tray angles together.
 ## Repository layout
 
 ```
-sim/            Simulation (numpy core + Gymnasium env)
-  dynamics.py     Liquid-slosh (equivalent pendulum, v0 payload) and servo models
-  routes.py       Fixed benchmark route and random route generator (bumps, turns, braking)
-  core.py         TraySim: steps car + chassis tilt + servo + payload, no RL dependencies
-  tray_env.py     TrayEnv (Gymnasium): observations, reward, curriculum level, residual mode
-control/        Reference controllers: fixed tray, PID level-keeping, gravity feedforward (+ preview)
+sim/              Simulation (numpy core + Gymnasium envs)
+  delivery.py       v1 core: corridor layout, pedestrian, speed loop, emergency brake, bumps, tray, cup
+  cup.py            v1 freestanding cup: rocking about the base edge, tip-over event
+  delivery_env.py   v1 Gymnasium env (groups B and C), observations, reward, episode outcome
+  dynamics.py       Servo model (shared) and v0 liquid-slosh model
+  routes.py, core.py, tray_env.py   v0 prescribed-route, tray-only simulator
+control/
+  reference.py      v1 group A: preset speed profile (tray driven by the feedforward inner loop)
+  baselines.py      v0 tray controllers
 rl/
-  train.py        Train SAC/PPO with an automatic curriculum (fixed -> random routes)
-  evaluate.py     Run every controller on benchmark + held-out routes, write a CSV
-docs/           Preliminary report source
-firmware/       ESP32 code for the tray (to be added)
-experiments/    Real-robot trial protocol and data log template
-tests/          Unit tests (stdlib unittest; env tests skip if gymnasium is missing)
+  train_delivery.py     v1: train SAC for group B or C, keep the best model on validation seeds
+  evaluate_delivery.py  v1: all groups on the same held-out test cases, rates with 95% intervals,
+                        approach-speed figure (blind vs open doorway, no pedestrian)
+  train.py, evaluate.py v0
+docs/             Preliminary report source
+firmware/         ESP32 code for the tray (to be added)
+experiments/      Real-robot trial protocol and data log template
+tests/            Unit tests (stdlib unittest; env tests skip if gymnasium is missing)
 ```
+
+### Simulator v1 in one paragraph
+
+Route: straight corridor (4-8 m), a 90-degree turn (radius 0.5-0.9 m), straight corridor (3-6 m) to
+the room door, 0-2 threshold strips. One doorway on a straight part, blind or open with equal
+probability. With probability 0.5 a pedestrian starts walking out of it when the robot is 1.5-4 m
+away (0.8-1.4 m/s, 30% stop in the corridor for 0.5-2 s). Pedestrian timing is identical for blind
+and open doorways; only visibility differs (blind: visible once in the corridor). Shared robot rules:
+speed loop (+1.5 / -2.0 m/s^2, drive lag 80-160 ms), 1.2 m/s top speed, docking cap at the goal, and
+an emergency brake (4 m/s^2) when a visible pedestrian is in or entering the lane within stopping
+distance. The tray (+-15 deg, servo delay/lag/rate limit) runs a 200 Hz gravity feedforward inner
+loop; group C adds a learned correction (+-30% of the range). The cup (base radius 23-29 mm, centre of
+mass 75-95 mm high) rocks about its base edge once |p_t| / p_n > r / h and is counted as tipped when
+its centre of mass passes over the edge. Physics 200 Hz, policy 25 Hz, domain randomization on cup,
+servo, drive and suspension parameters. Seeds: training `seed*1000+i`, validation 20000+, test 10000+.
 
 ## Setup
 
@@ -80,11 +100,15 @@ Or with plain pip: `python -m venv .venv && source .venv/bin/activate && pip ins
 ## Quick start
 
 ```bash
-python -m unittest discover -s tests -t . -v     # model and env sanity checks
-python -m rl.evaluate                            # compare reference controllers (v0)
-python -m rl.train --algo sac --residual --curriculum --timesteps 300000
-python -m rl.evaluate --model runs/<run-name>    # add a trained policy to the comparison
+python -m unittest discover -s tests -t . -v                        # model and env checks
+python -m rl.train_delivery --group B --timesteps 300000            # learned speed + feedforward tray
+python -m rl.train_delivery --group C --timesteps 300000            # learned speed + learned tray correction
+python -m rl.evaluate_delivery --model runs/<group B run> --model runs/<group C run>
 ```
+
+`rl.evaluate_delivery` always includes group A (preset cruise speeds 0.6 / 0.9 / 1.2 m/s, with the
+feedforward tray, and with a fixed tray for experiment 1). On a 10-core laptop 300k SAC steps take
+about 10-15 minutes.
 
 ## Planned experiments
 
