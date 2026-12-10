@@ -110,6 +110,24 @@ python -m rl.evaluate_delivery --model runs/<group B run> --model runs/<group C 
 feedforward tray, and with a fixed tray for experiment 1). On a 10-core laptop 300k SAC steps take
 about 10-15 minutes.
 
+## Reproducing the second preliminary report (Table I, Fig. 1)
+
+Run from the repository root on this branch. SAC uses two hidden layers of 256 units
+(`rl/train_delivery.py`); evaluation uses 500 held-out test cases (seeds 10000+) and 100
+no-pedestrian approach layouts, each with a blind and an open doorway.
+
+```bash
+for s in 0 1 2; do
+  python -m rl.train_delivery --group B --seed $s --timesteps 300000 --n-envs 8 --name groupB_s$s
+  python -m rl.train_delivery --group C --seed $s --timesteps 300000 --n-envs 8 --name groupC_s$s
+done
+python -m rl.evaluate_delivery --n-test 500 \
+  --model runs/groupB_s0 --model runs/groupB_s1 --model runs/groupB_s2 \
+  --model runs/groupC_s0 --model runs/groupC_s1 --model runs/groupC_s2
+python -m rl.aggregate_seeds results/summary_<time>.csv results/episodes_<time>.csv results/results_3seeds.md  # Table I
+python -m rl.plot_approach_seeds                                                                              # Fig. 1
+```
+
 ## Planned experiments
 
 1. **Tray control at a preset speed:** fixed vs. feedforward tray under the same
