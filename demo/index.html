@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery Robot Demo</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #16191d; --muted: #5d6670; --line: #dde1e6;
+  --wall: #2b3036; --a: #7b8794; --b: #1f6fb5; --c: #8e44ad; --ped: #e67e22; --pedh: #c3c8ce;
+  --ok: #1e8e4e; --bad: #c0392b; --warn: #d68910; --accent: #1f6fb5; --hl: #fff4d6; --glass: #5dade2;
+  --obs: #1f6fb5; --pol: #8e44ad; --safe: #c0392b; --simc: #2b3036; --rew: #1e8e4e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1e23; --ink: #e8eaed; --muted: #9aa3ad; --line: #2d333b;
+    --wall: #c9d1d9; --a: #9aa5b1; --b: #5aa9e6; --c: #c39bd3; --pedh: #4a525c; --hl: #3a3220;
+    --obs: #5aa9e6; --pol: #c39bd3; --simc: #c9d1d9; --rew: #4cc38a; --accent: #5aa9e6;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1e23; --ink: #e8eaed; --muted: #9aa3ad; --line: #2d333b;
+  --wall: #c9d1d9; --a: #9aa5b1; --b: #5aa9e6; --c: #c39bd3; --pedh: #4a525c; --hl: #3a3220;
+  --obs: #5aa9e6; --pol: #c39bd3; --simc: #c9d1d9; --rew: #4cc38a; --accent: #5aa9e6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+nav { display: flex; gap: 4px; }
+nav button, .seg button { border: 1px solid var(--line); background: transparent; color: var(--ink); padding: 6px 12px; border-radius: 7px; cursor: pointer; font: inherit; }
+nav button.on, .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.spacer { flex: 1; }
+.view { display: none; padding: 14px 18px 24px; }
+.view.on { display: block; }
+.bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.note { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+#play { width: 84px; }
+input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+.time { font-variant-numeric: tabular-nums; min-width: 70px; color: var(--muted); }
+.grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr) minmax(0, 0.9fr); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.maps { display: flex; flex-direction: column; gap: 12px; }
+.mapcard { cursor: pointer; border-width: 2px; }
+.mapcard.focus { border-color: var(--accent); }
+.mapcard .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mapcard .lab { font-weight: 650; }
+.mapcard .st { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+canvas { display: block; width: 100%; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; }
+.badge.bad { background: var(--bad); color: #fff; } .badge.ok { background: var(--ok); color: #fff; } .badge.warn { background: var(--warn); color: #fff; }
+/* RL loop */
+.loop { display: flex; flex-direction: column; gap: 8px; }
+.blk { border: 1.5px solid var(--line); border-radius: 9px; padding: 8px 10px; position: relative; }
+.blk .tt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.blk .tt b { font-size: 13.5px; }
+.blk code { font-size: 11.5px; color: var(--muted); }
+.blk.obs { border-color: var(--obs); } .blk.pol { border-color: var(--pol); } .blk.safe { border-color: var(--safe); }
+.blk.simb { border-color: var(--simc); } .blk.rew { border-color: var(--rew); }
+.blk.lit { background: var(--hl); }
+.arrow { text-align: center; color: var(--muted); font-size: 12px; line-height: 1; }
+.obsrow { display: grid; grid-template-columns: 150px 1fr 70px; gap: 6px; align-items: center; font-size: 12px; padding: 1px 0; }
+.obsrow .nm { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.obsrow .val { font-variant-numeric: tabular-nums; text-align: right; }
+.obsrow.hot .nm, .obsrow.hot .val { color: var(--ped); font-weight: 650; }
+.bars { display: flex; gap: 1px; height: 16px; align-items: flex-end; }
+.bars span { flex: 1; background: var(--obs); opacity: .8; min-height: 1px; }
+.kv { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.kv span b { font-weight: 650; }
+.net { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin: 2px 0 4px; flex-wrap: wrap; }
+.net i { font-style: normal; border: 1px solid var(--pol); border-radius: 5px; padding: 1px 6px; color: var(--ink); }
+.big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.terms { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 11.5px; text-align: center; font-variant-numeric: tabular-nums; }
+.terms div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 2px; }
+.terms small { display: block; color: var(--muted); }
+.legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; margin-bottom: 4px; }
+.legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 4px; }
+.charts { display: flex; flex-direction: column; gap: 12px; }
+/* hardware & code */
+.two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; }
+.photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.photos img { width: 100%; border-radius: 8px; display: block; aspect-ratio: 4/3; object-fit: cover; }
+.cap { font-size: 12px; color: var(--muted); margin-top: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.st-done { color: var(--ok); font-weight: 650; } .st-wip { color: var(--warn); font-weight: 650; } .st-todo { color: var(--muted); font-weight: 650; }
+svg text { fill: var(--ink); font: 13px -apple-system, Helvetica, Arial, sans-serif; }
+svg .sub { fill: var(--muted); font-size: 11px; }
+svg .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+svg .ln { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#ah); }
+svg .done { stroke: var(--ok); } svg .wip { stroke: var(--warn); stroke-dasharray: 5 4; } svg .todo { stroke: var(--muted); stroke-dasharray: 2 4; }
+.fig img { width: 100%; border-radius: 8px; background: #fff; }
+@media (max-width: 1100px) { .grid, .two { grid-template-columns: 1fr; } .obsrow { grid-template-columns: 130px 1fr 60px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hotel Delivery Robot · Joint Speed &amp; Tray Control</h1>
+  <nav>
+    <button data-view="sim" class="on">Simulation &amp; RL loop</button>
+    <button data-view="hw">Hardware</button>
+    <button data-view="code">Code &amp; pipeline</button>
+  </nav>
+  <div class="spacer"></div>
+  <button id="theme" class="seg" style="border:1px solid var(--line);background:transparent;color:var(--ink);padding:6px 10px;border-radius:7px;cursor:pointer">◐</button>
+</header>
+
+<!-- ================================================================ SIMULATION -->
+<section class="view on" id="v-sim">
+  <div class="bar">
+    <div class="seg" id="scen"></div>
+    <button id="play" class="seg" style="border:1px solid var(--line);background:var(--accent);color:#fff;padding:6px 12px;border-radius:7px;cursor:pointer">▶ Play</button>
+    <div class="seg" id="speed"><button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button></div>
+    <input type="range" id="scrub" min="0" max="1000" value="0">
+    <span class="time" id="tlabel">t = 0.00 s</span>
+  </div>
+  <p class="note" id="snote"></p>
+  <div class="grid">
+    <div class="maps" id="maps"></div>
+
+    <div class="card">
+      <h3>RL loop of the highlighted robot · 25 Hz</h3>
+      <div class="loop">
+        <div class="blk obs" id="b-obs">
+          <div class="tt"><b>1 · Observation s<sub>t</sub> (what the robot can sense)</b><code>sim/delivery_env.py · _observe</code></div>
+          <div class="bars" id="obsbars"></div>
+          <div id="obsrows"></div>
+        </div>
+        <div class="arrow">▼</div>
+        <div class="blk pol" id="b-pol">
+          <div class="tt"><b id="poltitle">2 · Policy π(s<sub>t</sub>) → action</b><code id="polcode">rl/train_delivery.py · SAC actor</code></div>
+          <div class="net" id="net"></div>
+          <div class="kv" id="polkv"></div>
+        </div>
+        <div class="arrow">▼</div>
+        <div class="blk safe" id="b-safe">
+          <div class="tt"><b>3 · Safety layer (shared, not learned)</b><code>sim/delivery.py · emergency brake</code></div>
+          <div class="kv" id="safekv"></div>
+        </div>
+        <div class="arrow">▼</div>
+        <div class="blk simb" id="b-sim">
+          <div class="tt"><b>4 · Robot &amp; cup physics, 200 Hz</b><code>sim/delivery.py · sim/cup.py</code></div>
+          <div class="kv" id="simkv"></div>
+        </div>
+        <div class="arrow">▼</div>
+        <div class="blk rew" id="b-rew">
+          <div class="tt"><b>5 · Reward r<sub>t</sub> → learning signal</b><code>sim/delivery_env.py · step</code></div>
+          <div class="terms" id="terms"></div>
+          <div class="kv" style="margin-top:6px" id="rewkv"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="card">
+        <h3>Speed: actual (solid) and policy target (dotted)</h3>
+        <div class="legend" id="leg1"></div>
+        <canvas id="c-speed" height="150"></canvas>
+      </div>
+      <div class="card">
+        <h3>Critic Q(s, a): expected future reward</h3>
+        <canvas id="c-q" height="120"></canvas>
+        <div class="cap" id="qcap">Only the learned policy has a critic. It drops when the situation becomes dangerous.</div>
+      </div>
+      <div class="card">
+        <h3>Tray &amp; cup, side view (highlighted robot)</h3>
+        <canvas id="c-cup" height="150"></canvas>
+        <div class="kv" id="cupkv"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ HARDWARE -->
+<section class="view" id="v-hw">
+  <div class="two">
+    <div class="card">
+      <h3>Hardware architecture (same control law as the simulator)</h3>
+      <svg viewBox="0 0 720 430" width="100%" role="img" aria-label="Hardware block diagram">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+        <!-- cup / tray / gimbal -->
+        <rect class="box" x="250" y="14" width="220" height="44" rx="8"/><text x="360" y="34" text-anchor="middle">Freestanding cup (330 mL)</text><text class="sub" x="360" y="50" text-anchor="middle">payload: must stay upright</text>
+        <rect class="box" x="250" y="80" width="220" height="44" rx="8"/><text x="360" y="100" text-anchor="middle">Tray on 2-axis gimbal</text><text class="sub" x="360" y="116" text-anchor="middle">±15° pitch / roll · 3D printed</text>
+        <rect class="box wip" x="40" y="160" width="190" height="56" rx="8"/><text x="135" y="182" text-anchor="middle">2 × DS3218 servos</text><text class="sub" x="135" y="200" text-anchor="middle">pitch + roll · 1 mounted</text>
+        <rect class="box wip" x="270" y="160" width="180" height="56" rx="8"/><text x="360" y="182" text-anchor="middle">ESP32-S3 controller</text><text class="sub" x="360" y="200" text-anchor="middle">200 Hz feedforward loop</text>
+        <rect class="box todo" x="490" y="160" width="190" height="56" rx="8"/><text x="585" y="182" text-anchor="middle">IMU on chassis</text><text class="sub" x="585" y="200" text-anchor="middle">accel a<tspan dy="2" font-size="9">x</tspan><tspan dy="-2">, a</tspan><tspan dy="2" font-size="9">y</tspan><tspan dy="-2">, a</tspan><tspan dy="2" font-size="9">z</tspan></text>
+        <rect class="box done" x="150" y="290" width="420" height="60" rx="8"/><text x="360" y="314" text-anchor="middle">4WD metal chassis + DC gear motors</text><text class="sub" x="360" y="332" text-anchor="middle">frame built · speed command → motors (driver to be added)</text>
+        <rect class="box todo" x="40" y="370" width="190" height="44" rx="8"/><text x="135" y="390" text-anchor="middle">Servo power 6 V</text><text class="sub" x="135" y="405" text-anchor="middle">separate from logic</text>
+        <rect class="box todo" x="500" y="80" width="190" height="44" rx="8"/><text x="595" y="100" text-anchor="middle">Laptop (USB serial)</text><text class="sub" x="595" y="116" text-anchor="middle">CSV log · mode switch</text>
+        <path class="ln" d="M490 188 L452 188"/><text class="sub" x="471" y="180" text-anchor="middle">I²C</text>
+        <path class="ln" d="M270 188 L232 188"/><text class="sub" x="251" y="180" text-anchor="middle">PWM</text>
+        <path class="ln" d="M135 160 L135 102 L248 102"/>
+        <path class="ln" d="M360 80 L360 60"/>
+        <path class="ln" d="M585 288 L585 218"/><text class="sub" x="577" y="262" text-anchor="end">chassis acceleration</text>
+        <path class="ln" d="M135 368 L135 218"/>
+        <path class="ln" d="M520 124 L430 158"/>
+        <g font-size="11"><rect x="300" y="236" width="10" height="10" fill="none" stroke="var(--ok)" stroke-width="1.5"/><text class="sub" x="314" y="245">built</text>
+        <rect x="352" y="236" width="10" height="10" fill="none" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="3 2"/><text class="sub" x="366" y="245">in progress</text>
+        <rect x="432" y="236" width="10" height="10" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="1 2"/><text class="sub" x="446" y="245">to do</text></g>
+      </svg>
+      <p class="note" style="margin-top:8px">Control law on the ESP32 (identical to the simulator's inner loop): tilt the tray so its normal follows the specific force,
+        <b>pitch = atan2(a<sub>x</sub>, g + a<sub>z</sub>)</b>, <b>roll = atan2(a<sub>y</sub>, g + a<sub>z</sub>)</b>, low-pass filtered, limited to ±15° and a rate limit.</p>
+    </div>
+    <div class="card">
+      <h3>Current build (Dec 10)</h3>
+      <div class="photos">
+        <div><img src="img/robot_side.jpg" alt="Robot chassis with gimbal supports"><div class="cap">Chassis frame with gimbal supports</div></div>
+        <div><img src="img/robot_top.jpg" alt="Top view with one DS3218 servo mounted"><div class="cap">Top view: one DS3218 servo mounted</div></div>
+      </div>
+      <h3 style="margin-top:14px">Simulator module ↔ hardware</h3>
+      <table>
+        <tr><th>In the simulator</th><th>On the robot</th><th>Status</th></tr>
+        <tr><td>Speed loop, drive lag (80–160 ms)</td><td>4WD chassis + DC gear motors</td><td class="st-done">frame built</td></tr>
+        <tr><td>Servo model: delay, lag, rate limit</td><td>2 × DS3218 + 3D-printed gimbal</td><td class="st-wip">1 servo mounted</td></tr>
+        <tr><td>Feedforward tray loop, 200 Hz</td><td>ESP32-S3 firmware</td><td class="st-wip">draft, not tested</td></tr>
+        <tr><td>Chassis IMU (accel + noise)</td><td>IMU on chassis, I²C</td><td class="st-todo">to do</td></tr>
+        <tr><td>Cup tip-over model</td><td>Real cup; tip judged from cup axis vs tray</td><td class="st-todo">to do</td></tr>
+      </table>
+      <p class="note" style="margin-top:8px">Plan for the final report: fixed vs feedforward tray on the real robot under repeated braking, counting real tip-overs.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ CODE -->
+<section class="view" id="v-code">
+  <div class="two">
+    <div class="card">
+      <h3>Pipeline: from simulator to Table I and Fig. 1</h3>
+      <svg viewBox="0 0 720 470" width="100%" role="img" aria-label="Code pipeline">
+        <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+        <style>.l2{stroke:var(--muted);stroke-width:1.5;fill:none;marker-end:url(#ah2)}</style>
+        <rect class="box" x="20" y="20" width="210" height="62" rx="8"/><text x="125" y="44" text-anchor="middle">sim/delivery.py</text><text class="sub" x="125" y="62" text-anchor="middle">corridor, pedestrian, speed loop,</text><text class="sub" x="125" y="75" text-anchor="middle">e-brake, tray + servo, 200 Hz</text>
+        <rect class="box" x="20" y="104" width="210" height="48" rx="8"/><text x="125" y="126" text-anchor="middle">sim/cup.py</text><text class="sub" x="125" y="143" text-anchor="middle">rigid cup rocking · tip-over event</text>
+        <rect class="box" x="270" y="56" width="200" height="62" rx="8"/><text x="370" y="80" text-anchor="middle">sim/delivery_env.py</text><text class="sub" x="370" y="98" text-anchor="middle">Gymnasium env: observation,</text><text class="sub" x="370" y="111" text-anchor="middle">action, reward, 25 Hz</text>
+        <rect class="box" x="510" y="20" width="190" height="48" rx="8"/><text x="605" y="42" text-anchor="middle">control/reference.py</text><text class="sub" x="605" y="59" text-anchor="middle">group A preset speed</text>
+        <rect class="box" x="510" y="98" width="190" height="62" rx="8"/><text x="605" y="120" text-anchor="middle">rl/train_delivery.py</text><text class="sub" x="605" y="138" text-anchor="middle">SAC, 256-256 MLP, 8 envs,</text><text class="sub" x="605" y="151" text-anchor="middle">300k steps, 3 seeds × B, C</text>
+        <rect class="box" x="510" y="196" width="190" height="44" rx="8"/><text x="605" y="216" text-anchor="middle">runs/groupB_s0..2, C_s0..2</text><text class="sub" x="605" y="231" text-anchor="middle">best model on validation seeds</text>
+        <rect class="box" x="230" y="196" width="240" height="62" rx="8"/><text x="350" y="220" text-anchor="middle">rl/evaluate_delivery.py</text><text class="sub" x="350" y="238" text-anchor="middle">500 held-out test cases + 100</text><text class="sub" x="350" y="251" text-anchor="middle">no-pedestrian approach layouts</text>
+        <rect class="box" x="20" y="300" width="210" height="48" rx="8"/><text x="125" y="322" text-anchor="middle">rl/aggregate_seeds.py</text><text class="sub" x="125" y="338" text-anchor="middle">→ Table I (mean ± std)</text>
+        <rect class="box" x="250" y="300" width="210" height="48" rx="8"/><text x="355" y="322" text-anchor="middle">rl/plot_approach_seeds.py</text><text class="sub" x="355" y="338" text-anchor="middle">→ Fig. 1 (approach speed)</text>
+        <rect class="box" x="480" y="300" width="220" height="48" rx="8"/><text x="590" y="322" text-anchor="middle">rl/visualize_delivery.py</text><text class="sub" x="590" y="338" text-anchor="middle">→ videos · rl/export_demo.py → this page</text>
+        <rect class="box" x="20" y="390" width="680" height="56" rx="8"/><text x="360" y="412" text-anchor="middle">firmware/tray_feedforward/  ·  ESP32-S3 Arduino sketch</text><text class="sub" x="360" y="430" text-anchor="middle">same feedforward law as the simulator's tray loop (draft, hardware not yet wired)</text>
+        <path class="l2" d="M230 60 L268 78"/><path class="l2" d="M230 128 L268 100"/>
+        <path class="l2" d="M470 87 L508 125"/><path class="l2" d="M508 44 L472 70"/>
+        <path class="l2" d="M605 160 L605 194"/><path class="l2" d="M508 218 L472 224"/>
+        <path class="l2" d="M370 118 L360 194"/>
+        <path class="l2" d="M300 258 L140 298"/><path class="l2" d="M350 258 L355 298"/><path class="l2" d="M410 258 L560 298"/>
+      </svg>
+      <p class="note">Code: github.com/leven-luo/hotel-delivery-robot, branch <b>sim-v1-corridor</b>. The README lists every command that reproduces Table I and Fig. 1.</p>
+    </div>
+    <div class="card">
+      <h3>The learning problem</h3>
+      <table>
+        <tr><th>MDP part</th><th>Our choice</th></tr>
+        <tr><td>State seen</td><td>25 numbers: speed, IMU accel, chassis / tray / cup tilt, previous action, distance to doorway, <b>doorway is blind</b>, distance to goal, curvature preview, bump ahead, pedestrian (all zero until visible), e-brake flag</td></tr>
+        <tr><td>Action</td><td>B: target speed. C: target speed + tray pitch/roll correction (±30% of range)</td></tr>
+        <tr><td>Reward / step</td><td>progress − 0.5·Δt − tipping risk − cup rocking; +10 arrival, −50 tip-over, −50 collision, −20 timeout</td></tr>
+        <tr><td>Algorithm</td><td>Soft Actor-Critic: actor π(a|s) and two critics Q(s,a), entropy bonus for exploration</td></tr>
+        <tr><td>Partial observability</td><td>Pedestrian is invisible behind a blind doorway; no doorway speed rule is given</td></tr>
+        <tr><td>Generalization</td><td>Random layouts, pedestrian timing, cup size, servo and drive lag; test seeds never seen in training</td></tr>
+      </table>
+      <h3 style="margin-top:14px">Result in one figure</h3>
+      <div class="fig"><img src="img/approach_3seeds.png" alt="Approach speed at blind vs open doorways"></div>
+      <div class="cap">B slows to ≈0.6 m/s before a blind doorway and keeps ≈1.1 m/s before an open one, consistently over 3 seeds (500 test cases: B 100% success, 13.6 s; preset 1.2 m/s 89.6%).</div>
+    </div>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script>
+(() => {
+  const D = window.DEMO, dt = D.dt;
+  const $ = (q) => document.querySelector(q);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  let sc = 0, focus = 1, t = 0, playing = false, rate = 1, last = null, T = 0;
+
+  // ---------- views & theme
+  document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "v-" + b.dataset.view));
+    draw();
+  });
+  $("#theme").onclick = () => {
+    const r = document.documentElement, cur = r.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    r.dataset.theme = cur === "dark" ? "light" : "dark"; draw();
+  };
+
+  // ---------- scenario controls
+  D.scenarios.forEach((s, i) => {
+    const b = document.createElement("button"); b.textContent = (i + 1) + " · " + s.title; b.onclick = () => setScen(i);
+    $("#scen").appendChild(b);
+  });
+  document.querySelectorAll("#speed button").forEach(b => b.onclick = () => {
+    rate = +b.dataset.s; document.querySelectorAll("#speed button").forEach(x => x.classList.toggle("on", x === b));
+  });
+  $("#play").onclick = () => { if (t >= T) t = 0; playing = !playing; last = null; $("#play").textContent = playing ? "❚❚ Pause" : "▶ Play"; if (playing) requestAnimationFrame(tick); };
+  $("#scrub").oninput = (e) => { t = (+e.target.value / 1000) * T; draw(); };
+  document.addEventListener("keydown", (e) => { if (e.code === "Space" && $("#v-sim").classList.contains("on")) { e.preventDefault(); $("#play").click(); } });
+
+  function setScen(i) {
+    sc = i; t = 0; playing = false; $("#play").textContent = "▶ Play";
+    document.querySelectorAll("#scen button").forEach((b, j) => b.classList.toggle("on", j === i));
+    const S = D.scenarios[i];
+    $("#snote").textContent = S.note;
+    T = Math.max(...S.runs.map(r => r.frames.length - 1)) * dt + 1.0;
+    focus = S.runs.findIndex(r => r.learned); if (focus < 0) focus = S.runs.length - 1;
+    const maps = $("#maps"); maps.innerHTML = "";
+    S.runs.forEach((r, j) => {
+      const c = document.createElement("div"); c.className = "card mapcard"; c.dataset.j = j;
+      c.innerHTML = `<div class="head"><span class="lab">${r.label}</span><span class="st" id="st${j}"></span></div><canvas id="map${j}" height="230"></canvas>`;
+      c.onclick = () => { focus = j; draw(); };
+      maps.appendChild(c);
+    });
+    $("#leg1").innerHTML = S.runs.map((r, j) => `<span><i style="background:${col(r, j)}"></i>${r.label}</span>`).join("");
+    draw();
+  }
+
+  const PAL = { ped: ["--a", "--b"], blind: ["--bad", "--b"], tray: ["--a", "--b"] };
+  const col = (r, j) => css(PAL[D.scenarios[sc].id][j]);
+  const idx = (r) => Math.min(Math.max(0, Math.ceil(t / dt - 1e-6)), r.frames.length - 1);
+
+  function tick(now) {
+    if (!playing) return;
+    if (last !== null) t += (now - last) / 1000 * rate;
+    last = now;
+    if (t >= T) { t = T; playing = false; $("#play").textContent = "↺ Replay"; }
+    draw();
+    if (playing) requestAnimationFrame(tick);
+  }
+
+  // ---------- canvas helpers
+  function prep(cv) {
+    if (!cv.dataset.h) cv.dataset.h = cv.getAttribute("height");
+    const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = +cv.dataset.h;
+    if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h];
+  }
+
+  function drawMap(j) {
+    const S = D.scenarios[sc], r = S.runs[j], cv = $("#map" + j); if (!cv) return;
+    const [g, w, h] = prep(cv), G = r.geom;
+    const pts = G.walls.flat().concat(G.jambs.flat());
+    let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+    const pad = 12, k = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad) / (y1 - y0));
+    const ox = (w - k * (x1 - x0)) / 2, oy = (h - k * (y1 - y0)) / 2;
+    const P = (x, y) => [ox + (x - x0) * k, h - (oy + (y - y0) * k)];
+    const line = (seg, color, lw, dash) => { g.beginPath(); g.setLineDash(dash || []); seg.forEach((p, i) => { const q = P(p[0], p[1]); i ? g.lineTo(...q) : g.moveTo(...q); }); g.strokeStyle = color; g.lineWidth = lw; g.stroke(); g.setLineDash([]); };
+    G.bumps.forEach(b => line(b, "rgba(212,172,13,.55)", 4));
+    G.walls.forEach(s => line(s, css("--wall"), 2.2));
+    G.jambs.forEach(s => line(s, G.blind ? css("--wall") : css("--glass"), G.blind ? 2.2 : 1.6, G.blind ? null : [5, 4]));
+    let q = P(...G.door_label); g.fillStyle = css("--muted"); g.font = "11px -apple-system, Helvetica, Arial"; g.textAlign = "center";
+    g.fillText(G.blind ? "blind doorway" : "open (glass) doorway", q[0], q[1]);
+    q = P(...G.goal); g.fillStyle = css("--ok"); g.font = "16px sans-serif"; g.fillText("★", q[0], q[1] + 5); g.font = "11px -apple-system, Helvetica"; g.textAlign = "left"; g.fillText(" room", q[0] + 6, q[1] + 4);
+    const i = idx(r), f = r.frames[i], c = col(r, j);
+    // trail
+    g.beginPath(); r.frames.slice(0, i + 1).forEach((fr, n) => { const p = P(fr.x, fr.y); n ? g.lineTo(...p) : g.moveTo(...p); });
+    g.strokeStyle = c; g.globalAlpha = .45; g.lineWidth = 2; g.stroke(); g.globalAlpha = 1;
+    // pedestrian
+    if (f.ped) { const p = P(f.ped[0], f.ped[1]); g.beginPath(); g.arc(p[0], p[1], .25 * k, 0, 7); g.fillStyle = f.ped[2] ? css("--ped") : css("--pedh"); g.fill(); g.strokeStyle = css("--muted"); g.lineWidth = 1; g.stroke();
+      g.fillStyle = css("--muted"); g.font = "11px -apple-system"; g.textAlign = "center"; g.fillText(f.ped[2] ? "visible" : "hidden", p[0], p[1] - .25 * k - 4); }
+    // robot
+    const L = .40, W = .24, ch = Math.cos(f.h), sh = Math.sin(f.h);
+    g.beginPath(); [[L / 2, W / 2], [-L / 2, W / 2], [-L / 2, -W / 2], [L / 2, -W / 2]].forEach(([a, b], n) => { const p = P(f.x + a * ch - b * sh, f.y + a * sh + b * ch); n ? g.lineTo(...p) : g.moveTo(...p); });
+    g.closePath(); g.fillStyle = c; g.fill(); g.strokeStyle = f.eb ? css("--bad") : css("--ink"); g.lineWidth = f.eb ? 3.5 : 1; g.stroke();
+    // banner
+    const end = i === r.frames.length - 1 && r.frames[i].ev;
+    if (end || f.eb) {
+      const txt = end ? (f.ev === "arrived" ? "DELIVERED" : f.ev === "tipped" ? "CUP TIPPED" : "COLLISION") : "EMERGENCY BRAKE";
+      const bc = end ? (f.ev === "arrived" ? css("--ok") : css("--bad")) : css("--warn");
+      g.font = "bold 13px -apple-system, Helvetica"; const tw = g.measureText(txt).width + 16;
+      g.fillStyle = bc; g.fillRect(10, 8, tw, 22); g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText(txt, 18, 24);
+    }
+    $("#st" + j).innerHTML = `t ${f.t.toFixed(1)} s · v ${f.v.toFixed(2)} m/s` + (i === r.frames.length - 1 ? ` · <span class="badge ${r.outcome.startsWith("deliv") ? "ok" : "bad"}">${r.outcome}</span>` : "");
+    cv.parentElement.classList.toggle("focus", j === focus);
+  }
+
+  const OBS = {
+    speed: ["speed / v_max", 1], acc: ["IMU accel (g)", 3], chassis_tilt: ["chassis tilt (rad)", 2], tray_tilt: ["tray tilt (rad)", 2],
+    cup_tilt: ["cup tilt (rad)", 2], prev_action: ["previous action", 1], door_dist: ["dist. to doorway", 1], door_blind: ["doorway is blind", 1],
+    goal_dist: ["dist. to goal", 1], curvature: ["curvature preview", 5], bump_dist: ["bump ahead (ToF)", 1], ped: ["pedestrian [vis, d, y, vy]", 4], ebrake: ["e-brake on", 1],
+  };
+  const fmt = (a) => a.map(v => (Math.abs(v) < 0.0005 ? "0" : v.toFixed(2))).join(", ");
+
+  function drawLoop() {
+    const S = D.scenarios[sc], r = S.runs[focus], i = idx(r), f = r.frames[i], fn = r.frames[Math.min(i + 1, r.frames.length - 1)];
+    // observation
+    const all = r.obs_names.flatMap(n => f.obs[n]);
+    $("#obsbars").innerHTML = all.map(v => `<span style="height:${Math.min(100, Math.abs(v) * 100)}%"></span>`).join("");
+    const show = ["speed", "door_dist", "door_blind", "ped", "ebrake", "cup_tilt", "acc", "goal_dist"];
+    $("#obsrows").innerHTML = show.map(n => {
+      const v = f.obs[n], hot = (n === "ped" && v[0] > 0) || (n === "ebrake" && v[0] > 0) || (n === "door_blind" && v[0] > 0);
+      const pct = Math.min(100, Math.abs(v[0]) * 100);
+      return `<div class="obsrow ${hot ? "hot" : ""}"><span class="nm">${OBS[n][0]}</span><div class="bars" style="height:8px"><span style="height:100%;flex:none;width:${pct}%;background:${hot ? css("--ped") : css("--obs")}"></span></div><span class="val">${fmt(v)}</span></div>`;
+    }).join("") + `<div class="cap">${all.length} numbers in total · pedestrian features stay 0 until the person is visible</div>`;
+    // policy
+    if (r.learned) {
+      $("#poltitle").innerHTML = "2 · Policy π(s<sub>t</sub>) → action (learned)";
+      $("#polcode").textContent = "rl/train_delivery.py · SAC actor";
+      $("#net").innerHTML = `<i>s (${all.length})</i>→<i>256</i>→<i>256</i>→<i>tanh → a ∈ [−1, 1]</i><span>v<sub>target</sub> = (a + 1)/2 · 1.2 m/s</span>`;
+      $("#polkv").innerHTML = fn.a ? `<span>a = <b>${fn.a[0].toFixed(3)}</b></span><span>target speed <b class="big" style="color:var(--pol)">${fn.vt.toFixed(2)}</b> m/s</span><span>critic Q(s,a) = <b>${fn.q.toFixed(2)}</b></span>` : "";
+    } else {
+      $("#poltitle").innerHTML = "2 · Preset rule → action (not learned)";
+      $("#polcode").textContent = "control/reference.py · PresetSpeed";
+      $("#net").innerHTML = `<span>cruise at 1.2 m/s, slow only for the turn and the goal · ignores the doorway type</span>`;
+      $("#polkv").innerHTML = fn.vt != null ? `<span>target speed <b class="big">${fn.vt.toFixed(2)}</b> m/s</span>` : "";
+    }
+    $("#b-pol").classList.toggle("lit", !!(fn.a && r.learned && fn.vt < 0.8));
+    // safety
+    $("#safekv").innerHTML = `<span>brakes at 4 m/s² when a <b>visible</b> pedestrian is in or entering the lane within stopping distance</span><span>status: ${fn.eb ? '<span class="badge warn">BRAKING</span>' : "idle"}</span>`;
+    $("#b-safe").classList.toggle("lit", fn.eb);
+    // sim
+    $("#simkv").innerHTML = `<span>speed <b>${f.v.toFixed(2)}</b> m/s</span><span>to doorway <b>${f.dd.toFixed(2)}</b> m</span><span>tray pitch <b>${f.tray[0].toFixed(1)}°</b></span><span>cup tilt <b>${f.cup[0].toFixed(1)}°</b></span><span>tipping ratio <b>${f.ratio.toFixed(2)}</b></span><span>tray: <b>${r.mode === "fixed" ? "fixed" : "feedforward 200 Hz"}</b></span>`;
+    // reward
+    const tm = fn.terms || { progress: 0, time: 0, risk: 0, rock: 0, event: 0 };
+    const cell = (k, lab) => `<div style="${Math.abs(tm[k]) > 1 ? "background:var(--hl);font-weight:700" : ""}"><small>${lab}</small>${(tm[k] >= 0 ? "+" : "") + tm[k].toFixed(k === "event" ? 0 : 3)}</div>`;
+    $("#terms").innerHTML = cell("progress", "progress") + cell("time", "time") + cell("risk", "tip risk") + cell("rock", "rocking") + cell("event", "event");
+    $("#rewkv").innerHTML = `<span>return so far <b>${fn.ret.toFixed(2)}</b></span><span class="cap">event: +10 arrive · −50 tip · −50 collision · SAC learns to maximize the discounted return (γ = 0.99)</span>`;
+    $("#b-rew").classList.toggle("lit", Math.abs(tm.event) > 1);
+  }
+
+  function chart(id, series, y0, y1, yl) {
+    const cv = $(id), [g, w, h] = prep(cv), L = 34, R = 8, Tp = 8, B = 20;
+    const X = (x) => L + (x / T) * (w - L - R), Y = (y) => Tp + (1 - (y - y0) / (y1 - y0)) * (h - Tp - B);
+    g.strokeStyle = css("--line"); g.lineWidth = 1; g.fillStyle = css("--muted"); g.font = "10px -apple-system, Helvetica"; g.textAlign = "right";
+    yl.forEach(v => { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillText(v, L - 4, Y(v) + 3); });
+    g.textAlign = "center"; for (let s = 0; s <= T; s += 2) g.fillText(s + "s", X(s), h - 5);
+    series.forEach(sr => {
+      g.beginPath(); let n = 0;
+      sr.pts.forEach(([x, y]) => { if (y == null) return; const p = [X(x), Y(Math.max(y0, Math.min(y1, y)))]; n++ ? g.lineTo(...p) : g.moveTo(...p); });
+      g.setLineDash(sr.dash || []); g.strokeStyle = sr.c; g.lineWidth = sr.w || 2; g.globalAlpha = sr.a || 1; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    });
+    g.strokeStyle = css("--ink"); g.lineWidth = 1; g.beginPath(); g.moveTo(X(t), Tp); g.lineTo(X(t), h - B); g.stroke();
+  }
+
+  function drawCharts() {
+    const S = D.scenarios[sc];
+    const sp = [];
+    S.runs.forEach((r, j) => {
+      const i = idx(r), fr = r.frames.slice(0, i + 1);
+      sp.push({ pts: fr.map(f => [f.t, f.v]), c: col(r, j), w: j === focus ? 2.6 : 1.8 });
+      sp.push({ pts: r.frames.slice(1, i + 2).map((f, n) => [r.frames[n].t, f.vt]), c: col(r, j), dash: [2, 3], w: 1.4, a: .8 });
+    });
+    chart("#c-speed", sp, 0, 1.3, [0, 0.4, 0.8, 1.2]);
+    const qs = [];
+    S.runs.forEach((r, j) => { if (!r.learned) return; const i = idx(r); qs.push({ pts: r.frames.slice(1, i + 2).map((f, n) => [r.frames[n].t, f.q]), c: col(r, j), w: 2.2 }); });
+    chart("#c-q", qs, -10, 12, [-10, -5, 0, 5, 10]);
+    $("#qcap").style.display = qs.length ? "" : "block";
+    $("#qcap").textContent = qs.length ? "Only learned policies have a critic. Q falls when danger appears (pedestrian close, braking) and rises near the goal." : "No learned policy in this scenario: the preset controller has no critic.";
+    // cup side view
+    const r = S.runs[focus], f = r.frames[idx(r)], cv = $("#c-cup"), [g, w, h] = prep(cv);
+    // front of the robot is on the left; positive tray pitch = front edge down, positive cup tilt = tipping forward
+    const cx = w / 2, cy = h - 22, s = 1.25, tr = -f.tray[0] * Math.PI / 180, cu = -f.cup[0] * Math.PI / 180;
+    g.save(); g.translate(cx, cy); g.rotate(tr);
+    g.fillStyle = css("--muted"); g.fillRect(-70 * s, 0, 140 * s, 5);
+    const edge = f.cup[0] >= 0 ? -26 : 26; g.translate(edge * s, 0); g.rotate(cu); g.translate(-edge * s, 0);
+    g.beginPath(); g.moveTo(-26 * s, 0); g.lineTo(26 * s, 0); g.lineTo(30 * s, -64 * s); g.lineTo(-30 * s, -64 * s); g.closePath();
+    g.fillStyle = f.ev === "tipped" ? "rgba(192,57,43,.35)" : "rgba(93,173,226,.35)"; g.fill(); g.strokeStyle = f.ev === "tipped" ? css("--bad") : css("--b"); g.lineWidth = 2; g.stroke();
+    g.restore();
+    g.strokeStyle = css("--line"); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, 6); g.stroke(); g.setLineDash([]);
+    g.fillStyle = css("--muted"); g.font = "11px -apple-system, Helvetica"; g.textAlign = "left"; g.fillText("← driving direction", 8, 16);
+    $("#cupkv").innerHTML = `<span>${r.label}</span><span>tray pitch <b>${f.tray[0].toFixed(1)}°</b></span><span>cup rocking <b>${f.cup[0].toFixed(1)}°</b></span><span>accel <b>${(f.obs.acc[0] * 9.81).toFixed(2)}</b> m/s²</span>`;
+  }
+
+  function draw() {
+    if (!$("#v-sim").classList.contains("on")) return;
+    const S = D.scenarios[sc];
+    S.runs.forEach((_, j) => drawMap(j));
+    drawLoop(); drawCharts();
+    $("#scrub").value = Math.round(t / T * 1000);
+    $("#tlabel").textContent = `t = ${t.toFixed(2)} s`;
+  }
+  addEventListener("resize", draw);
+  setScen(0);
+})();
+</script>
+</body>
+</html>
