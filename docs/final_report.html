@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project 5 — Final Report</title>
+<style>
+  @page { size: Letter; margin: 0.65in 0.62in 0.7in 0.62in; }
+  body { font-family: "Times New Roman", Times, serif; font-size: 9.6pt; line-height: 1.17; color: #000; margin: 0; }
+  .title { text-align: center; font-size: 19pt; line-height: 1.12; margin: 0 0 5pt; }
+  .authors { text-align: center; font-size: 10pt; margin: 0 0 10pt; }
+  .cols { column-count: 2; column-gap: 0.22in; }
+  .abstract { font-weight: bold; font-size: 8.8pt; text-align: justify; margin: 0 0 4pt; }
+  .abstract i { font-weight: bold; }
+  .kw { font-weight: bold; font-size: 8.8pt; margin: 0 0 6pt; text-align: justify; }
+  h2 { font-size: 9.6pt; font-weight: normal; font-variant: small-caps; text-align: center; margin: 7pt 0 3pt; letter-spacing: 0.2pt; }
+  .cb { break-before: column; }
+  h3 { font-size: 9.6pt; font-weight: normal; font-style: italic; margin: 4pt 0 2pt; }
+  p { margin: 0 0 3pt; text-align: justify; text-indent: 1em; }
+  p.ni { text-indent: 0; }
+  ul { margin: 0 0 3pt; padding-left: 12pt; }
+  li { margin: 0 0 1.5pt; text-align: justify; }
+  table { border-collapse: collapse; font-size: 7.9pt; margin: 2pt auto 3pt; }
+  th, td { padding: 0.8pt 2.6pt; text-align: center; }
+  thead th { border-top: 0.8pt solid #000; border-bottom: 0.5pt solid #000; }
+  tbody tr:last-child td { border-bottom: 0.8pt solid #000; }
+  tr.sep td { border-top: 0.4pt solid #999; }
+  td.l, th.l { text-align: left; }
+  .cap { font-size: 8pt; text-align: center; margin: 3pt 0 2pt; font-variant: small-caps; }
+  .tnote { font-size: 7.6pt; text-align: justify; margin: 0 0 6pt; }
+  .figcap { font-size: 8pt; text-align: justify; margin: 2pt 0 6pt; }
+  .span { column-span: all; margin: 4pt 0 6pt; break-inside: avoid; }
+  .span img { width: 100%; display: block; }
+  .keep { break-inside: avoid; }
+  .pair { display: flex; gap: 4pt; }
+  .pair img { width: 33.3%; object-fit: cover; height: 2.15in; display: block; }
+  .pair img.contain { object-fit: contain; background: #f1f3f6; }
+  .eq { text-align: center; margin: 2pt 0 3pt; font-style: italic; }
+  .refs { font-size: 8pt; }
+  .refs p { text-indent: 0; margin: 0 0 1.5pt; padding-left: 14pt; text-indent: -14pt; }
+  a { color: #000; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<div class="title">Learning When to Slow Down: Joint Speed and Tray Control<br>for a Hotel Delivery Robot Carrying a Freestanding Cup</div>
+<div class="authors">Yujie Zhu, Yuxuan Luo, Kaiwen Xu, Xuchong Li, Ruoheng Sun<br>
+<span style="font-size:8.8pt">Project 5 · Reinforcement Learning and Optimal Control for Autonomous Systems I · New York University · Final Report</span><br>
+<span style="font-size:8.8pt">Code: https://github.com/leven-luo/hotel-delivery-robot, branch <i>sim-v1-corridor</i> (README lists the commands for every table and figure)</span></div>
+
+<div class="cols">
+
+<p class="abstract"><i>Abstract</i>—A delivery robot that carries an open drink has to arrive quickly, keep a freestanding cup upright and avoid guests who may step out of doorways it cannot see into. We study whether joint control of speed and a two-axis tilting tray helps. In a closed-loop simulator with a rigid-body model of a rocking cup, a corridor with a blind or open doorway, a pedestrian and a shared emergency brake, we compare preset speed profiles (A), a speed policy learned with Soft Actor-Critic on top of a gravity-feedforward tray (B), and a policy that also learns tray corrections (C). On 500 held-out cases the feedforward tray removes all tip-overs (35.6% with a fixed tray at 1.2 m/s). The learned speed policy collided in 0.47% of the cases (0% after a shorter training run), against 10.4% for the fastest preset, and was 37% faster than the only preset with no observed failure. Without ever seeing a pedestrian, it slows to about 0.7 m/s before blind doorways but keeps about 1.1 m/s before open ones. At equal training budget, learning the tray as well gave the same safety and speed as learning the speed alone; an earlier gap was a training-budget effect. Robustness tests show that a slippery floor changes little, but a pedestrian who appears very late defeats every controller. On the physical robot, the two-axis tray and the chassis electronics are built and their components work individually; closed-loop trials with a cup remain future work.</p>
+<p class="kw"><i>Index Terms</i>—reinforcement learning, soft actor-critic, delivery robots, occlusion, feedforward control, payload stabilization.</p>
+
+<h2>I. Introduction</h2>
+<p>Service robots deliver towels, food and drinks to hotel rooms. Most carry closed containers and drive slowly everywhere, because an open drink on a flat shelf tips over when the robot brakes or turns. Driving slowly is safe but wastes time in long empty corridors; driving fast is efficient but risky exactly where it matters: near doorways from which a guest may step out without warning.</p>
+<p>Our question is: <b>along a known route, can a delivery robot jointly control its speed and two tray angles (pitch and roll) to shorten delivery time while keeping a freestanding cup upright and avoiding collisions?</b> The payload is a tall cup standing freely on a tray tilted by a two-axis gimbal. The robot knows the map but sees a pedestrian only once the person is visible. A path follower handles steering; the controller chooses the target speed and, in one variant, the tray angles.</p>
+<p>The problem combines both halves of the course. The optimal-control part is the trade-off between travel time and the force acting on the cup. The reinforcement-learning part is acting under partial observability: the robot must choose how fast to approach a doorway before it has any information about who is behind it. We impose no doorway speed rule on the learner, so whether it slows down at blind doorways is a testable outcome. Our goals and contributions are:</p>
+<ul>
+<li>a closed-loop simulator in which speed decisions change what happens later, with a cup that can actually tip over;</li>
+<li>evidence that a gravity-feedforward tray removes simulated tip-overs, also without its preview term, as in our firmware;</li>
+<li>evidence that a SAC speed policy learns occlusion-aware caution from reward alone and is both faster and safer than preset speeds;</li>
+<li>an equal-budget comparison of speed-only and joint speed-and-tray learning, and robustness tests the policies never saw;</li>
+<li>a physical platform whose components map one-to-one onto the simulator models (Table I), with servos, motors and IMU working on the bench.</li>
+</ul>
+
+<h2>II. AI and Society</h2>
+<p class="ni">We discuss our application in light of two class readings: Winner's <i>Do Artifacts Have Politics?</i> [1] and the comic <i>Who Lives, Who Dies, Who Decides?</i> [2].</p>
+<h3>A. Potential positive impact</h3>
+<p>Delivery robots can take over repetitive runs (late-night room service, towels, amenities) so staff spend more time on tasks that need human care. Reliable delivery of open drinks extends this to guests with limited mobility, hospital patients and elderly residents. Learning where caution is needed, instead of driving slowly everywhere, makes such robots efficient enough to be useful in small hotels, not only in large chains.</p>
+<h3>B. Potential negative impact and issues</h3>
+<ul>
+<li><b>Harm when the system is wrong.</b> The comic contrasts harmless AI mistakes with a self-driving car that fails to recognize a cyclist or a wheelchair user, and stresses that such systems act without knowing whether anyone is in the way [2]. A blind doorway is exactly this situation, and our robot shares narrow corridors with children, elderly guests and wheelchair users while carrying hot drinks. Our own robustness test (Section V-E) shows how a policy that is safe in the situations it was trained for fails when a person appears later than expected.</li>
+<li><b>Values hidden in a formula.</b> The comic argues that human values cannot be reduced to one formula [2]. Our reward does exactly this: the time cost and the −50 collision penalty fix how much speed is worth relative to risk to people. We observed the consequence directly: training the same policy three times longer made it 0.7 s faster and raised its collision rate from 0% to 0.47%. Where the policy ends up on this trade-off is a value judgement that the operator, not the algorithm, must own.</li>
+<li><b>Design is not neutral.</b> Winner shows that artifacts can settle social questions without bad intent, as Moses's low overpasses kept buses, and thus poorer residents, away from Jones Beach [1]. Our pedestrian model and perception define who counts as "visible": if they are built and tested for walking adults, children and people using mobility aids carry more risk. Safety metrics also interact: on a slippery floor the fixed-tray robot tipped fewer cups but collided more often (Section V-E), so who benefits from a design change depends on what is measured.</li>
+<li><b>Labor, privacy and accountability.</b> Like Winner's tomato harvester [1], robots may benefit large hotel chains while cutting hours for lower-wage staff. People detection puts sensors in private corridors. When a learned policy causes an accident, developers and operators must not be able to blame the algorithm [2].</li>
+</ul>
+<h3>C. Potential remedies</h3>
+<p>We keep a <b>hand-written emergency brake outside the learned policy</b>, so it can override the policy as soon as a pedestrian is visible, and we report <b>failure rates per situation with confidence intervals</b> instead of an average reward, including tests the policy never saw. For deployment, the speed-risk trade-off and speed caps should be set explicitly by the operator; testing should include children, wheelchair users, groups and people who do not yield; images should be processed on board and discarded; decisions should be logged for incident review; and staff and guests should be consulted early, because early design choices are hard to undo [1].</p>
+
+<h2>III. Related Work and Connection to the Course</h2>
+<p class="ni"><b>Slosh-free and payload-aware transport.</b> Moving liquids without spilling has been studied mainly for robot arms, which shape the trajectory or tilt the container so that it stays aligned with the effective gravity <i>g</i>&nbsp;−&nbsp;<i>a</i>, using all degrees of freedom of the manipulator [3]. Our feedforward tray applies the same principle on a mobile base; unlike these works, which follow a given trajectory, our controller also chooses the speed.</p>
+<p><b>Occlusion-aware driving.</b> In automated driving, set-based verification checks whether a planned trajectory stays safe with respect to road users that may be hidden in occluded areas [4], and reinforcement learning has been combined with a model checker to obtain safe policies at occluded intersections [5]. Both build caution in through explicit verification; we ask whether a policy learns to slow down at occlusions from reward alone, without any dedicated doorway rule.</p>
+<p><b>Deep RL and sim-to-real.</b> We use Soft Actor-Critic (SAC) [6], an off-policy maximum-entropy actor-critic method for continuous actions, as implemented in Stable-Baselines3 [7]. To prepare transfer to hardware we randomize physical parameters in every episode, following dynamics randomization [8].</p>
+<p><b>Connection to course topics.</b> The project uses (i) a Markov decision process with a designed reward; (ii) value functions and the Bellman equation, which train SAC's twin Q-critics, as in Q-learning; (iii) policy-gradient actor-critic learning for a continuous action; (iv) partial observability, since pedestrians are observed only when visible; (v) model-based feedforward control as an optimal-control baseline and inner loop; and (vi) model predictive control, which we discuss as the natural planning baseline (Section VI).</p>
+
+<h2>IV. Methodology</h2>
+<h3>A. Closed-loop simulator</h3>
+<p>A route is a straight corridor (4–8 m), a 90° turn (radius 0.5–0.9 m) and a second corridor (3–6 m) to the room door, with 0–2 threshold strips (4–12 mm). One doorway lies on a straight part and is blind (walls) or open (glass) with equal probability. With probability 0.5 a pedestrian walks out of it when the robot is 1.5–4 m away (0.8–1.4 m/s; 30% pause in the corridor for 0.5–2 s); timing is identical for blind and open doorways, only visibility differs. The pedestrian does not yield. A collision is recorded when the pedestrian is in the robot's lane while the robot is within 0.45 m of the doorway centre. The policy outputs a target speed; a speed loop with acceleration limits (+1.5/−2.0 m/s²), a drive lag of 80–160 ms and a 1.2 m/s top speed updates the actual speed and position, so a policy that brakes earlier also reaches the doorway later. All controllers share an <b>emergency brake</b> (4 m/s²) that triggers when a visible pedestrian is in or entering the lane and the gap is below the stopping distance <i>v</i>²/(2·4) + 0.1<i>v</i> + 0.15 m. Physics runs at 200 Hz, the policy at 25 Hz.</p>
+<h3>B. Tray, cup and robustness options</h3>
+<p>The tray (±15° pitch and roll) is driven by servos modeled with a pure delay (10–30 ms), a first-order lag and a rate limit (200–400°/s). A 200 Hz <b>gravity-feedforward</b> loop tilts the tray so that its normal follows the specific force:</p>
+<p class="eq">θ<sub>pitch</sub> = atan2(<i>a<sub>x</sub></i>, <i>g</i> + <i>a<sub>z</sub></i>),&nbsp;&nbsp; θ<sub>roll</sub> = atan2(<i>a<sub>y</sub></i>, <i>g</i> + <i>a<sub>z</sub></i>),</p>
+<p class="ni">minus the measured chassis tilt, so the tray front rises when the robot brakes. The accelerations come from a low-pass-filtered chassis IMU; in simulation a short preview (the speed loop's own command and the curvature ahead) compensates the servo lag, while the firmware uses the IMU only. The cup (base radius 23–29 mm, center of mass 75–95 mm high) is a rigid body that rocks about its base edge once the tray-frame force ratio exceeds <i>r</i>/<i>h</i> and is counted as tipped when its center of mass passes over the edge. For the tests in Section V-E only, the floor can have a friction coefficient μ that limits the total horizontal acceleration to μ<i>g</i>, or a 1–2 m slippery patch (μ = 0.2) ending just before the doorway; the robot is not told about either.</p>
+<h3>C. Compared controllers</h3>
+<ul>
+<li><b>A (reference):</b> preset cruise speed (0.6, 0.9 or 1.2 m/s), slowing only for the turn and the goal; fixed or feedforward tray.</li>
+<li><b>B (learned speed):</b> SAC chooses the target speed; the tray is the feedforward loop of A.</li>
+<li><b>C (joint):</b> SAC chooses the speed and a residual tray correction of up to ±30% of the range (±4.5°) added to the feedforward.</li>
+</ul>
+<h3>D. Observation, reward and training</h3>
+<p>The 25-dimensional observation (27 for C) contains only what the robot can measure or knows from its map: speed, IMU acceleration, chassis, tray and cup tilt, previous action, distance to the next doorway and whether it is blind, distance to goal, a five-point curvature preview, distance to the next bump, and pedestrian features that are zero until the pedestrian is visible. The per-step reward is</p>
+<p class="eq">r = Δs − 0.5Δt − (ρ − 0.7)<sub>+</sub><sup>2</sup> − φ/φ<sub>crit</sub> − 0.2‖Δu<sub>tray</sub>‖²,</p>
+<p class="ni">with progress Δs, normalized tipping ratio ρ and cup rocking angle φ; the last term applies to C only. Arrival gives +10; tip-over and collision −50; timeout (60 s) −20; each ends the episode. SAC uses two 256-unit hidden layers, γ = 0.99, batch 256 and 8 parallel environments. Every 20k steps the policy is scored on 100 validation episodes and the best checkpoint is kept. We train three seeds per group with 300k steps, and again with 900k steps for an equal-budget comparison. Cup, servo, drive, suspension and pedestrian parameters are randomized in every episode.</p>
+<h3>E. Evaluation protocol</h3>
+<p>Seeds for training (seed·1000 + i), validation (20000+) and testing (10000+) are disjoint. All controllers run the same <b>500 test cases</b> (138 with a pedestrian at a blind doorway) and 100 no-pedestrian layouts, each run with a blind and an open doorway, to measure approach speed 0–1.5 m before the doorway. Rates carry 95% Wilson intervals; learned groups report mean ± std over seeds. A separate <b>robustness set</b> (seeds 70000+) holds 300 blind-doorway encounters with a pedestrian, run under seven conditions none of the policies saw (Table IV; μ = 0.3 is omitted there because it behaves like μ = 0.2).</p>
+<h3>F. Hardware platform</h3>
+<p>The robot has two decks (Fig. 1). The <b>lower deck</b> is a four-wheel metal chassis with four DC gear motors with encoders, each driven by its own DRV8871 H-bridge (3.6 A). An ESP32-S3 is the single main controller; a six-axis IMU on the chassis measures the acceleration used by the feedforward. A 22.2 V, 2600 mAh lithium-ion pack powers the robot through step-down converters. The <b>upper deck</b> carries the tray module, mounted on brass standoffs: two 3D-printed supports hold an outer frame, a 35 kg·cm digital servo on one support turns the frame, and a second servo on the frame turns the inner tray about the perpendicular axis; the cup stands freely on the tray. Every model in the simulator has a hardware counterpart (Table I), so its randomized parameters can be checked against measurements.</p>
+<div class="keep">
+<div class="cap">Table I<br>Simulator models and their hardware counterparts</div>
+<table>
+<thead><tr><th class="l">Simulator model</th><th class="l">Hardware</th><th class="l">Status</th></tr></thead>
+<tbody>
+<tr><td class="l">Speed loop, drive lag</td><td class="l">4 encoder gear motors, DRV8871</td><td class="l">motors run</td></tr>
+<tr><td class="l">Servo delay, lag, rate limit</td><td class="l">2 × 35 kg·cm servos, ±15°</td><td class="l">servos move</td></tr>
+<tr><td class="l">IMU acceleration + noise</td><td class="l">6-axis IMU on chassis</td><td class="l">data read</td></tr>
+<tr><td class="l">Feedforward, IMU only</td><td class="l">ESP32-S3 firmware</td><td class="l">not yet integrated</td></tr>
+<tr><td class="l">Cup rocking and tip-over</td><td class="l">real cup on the tray</td><td class="l">not yet tested</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="keep">
+<div class="pair"><img class="contain" src="final_fig/render.png" alt="Render of the robot"><img src="final_fig/gimbal.jpg" alt="Assembled two-axis tray"><img src="final_fig/chassis_annot.jpg" alt="Wired lower deck, top view"></div>
+<div class="figcap"><b>Fig. 1.</b> Left: design. Middle: tray module (upper deck) with both servos. Right: lower deck from above: (1) ESP32-S3 main controller, (2) six-axis IMU, (3) step-down converter, (4) DRV8871 motor drivers, one per wheel.</div>
+</div>
+
+<h2>V. Experiments and Results</h2>
+<div class="keep">
+<div class="cap">Table II<br>Results on 500 held-out test cases</div>
+<table>
+<thead><tr><th class="l">Controller</th><th>Succ. %</th><th>Tip %</th><th>Coll. %</th><th>Coll. blind<br>+ped %</th><th>Coll. open<br>+ped %</th><th>Time s</th><th>v<sub>app</sub> blind/<br>open m/s</th></tr></thead>
+<tbody>
+<tr><td class="l">A fixed 0.6</td><td>99.8</td><td>0.2</td><td>0.0</td><td>0.0</td><td>0.0</td><td>20.7</td><td>–</td></tr>
+<tr><td class="l">A fixed 0.9</td><td>83.0</td><td>15.6</td><td>1.4</td><td>4.3</td><td>0.8</td><td>14.7</td><td>–</td></tr>
+<tr><td class="l">A fixed 1.2</td><td>61.4</td><td>35.6</td><td>3.0</td><td>9.4</td><td>1.7</td><td>11.7</td><td>–</td></tr>
+<tr class="sep"><td class="l">A FF 0.6</td><td>100</td><td>0.0</td><td>0.0 [0,0.8]</td><td>0.0</td><td>0.0</td><td>20.7</td><td>0.60/0.60</td></tr>
+<tr><td class="l">A FF 0.9</td><td>97.2</td><td>0.0</td><td>2.8</td><td>8.7</td><td>1.7</td><td>14.8</td><td>0.90/0.90</td></tr>
+<tr><td class="l">A FF 1.2</td><td>89.6</td><td>0.0</td><td>10.4 [8.0,13.4]</td><td>27.5</td><td>11.8</td><td>12.2</td><td>1.18/1.18</td></tr>
+<tr class="sep"><td class="l">B, 300k</td><td>100±0</td><td>0.0</td><td>0.00±0.00</td><td>0.0±0.0</td><td>0.0±0.0</td><td>13.6±0.1</td><td>0.65/1.07</td></tr>
+<tr><td class="l">C, 300k</td><td>97.5±1.1</td><td>0.0</td><td>2.53±1.09</td><td>8.5±3.0</td><td>0.8±1.2</td><td>13.6±0.2</td><td>0.85/1.06</td></tr>
+<tr class="sep"><td class="l"><b>B, 900k</b></td><td>99.5±0.1</td><td>0.0</td><td>0.47±0.09</td><td>1.7±0.3</td><td>0.0±0.0</td><td><b>13.0±0.1</b></td><td>0.78/1.12</td></tr>
+<tr><td class="l"><b>C, 900k</b></td><td>99.6±0.4</td><td>0.0</td><td>0.40±0.43</td><td>1.4±1.6</td><td>0.0±0.0</td><td>13.2±0.2</td><td>0.77/1.09</td></tr>
+</tbody>
+</table>
+<div class="tnote">FF: feedforward tray. Learned groups: mean ± std over 3 seeds. Brackets: 95% Wilson interval. Blind/open +ped: 138 and 119 cases with a pedestrian at a blind or an open doorway. Pooled over seeds, collisions are 0/1500 for B 300k (upper bound 0.26%), 7/1500 for B 900k [0.23, 0.96]% and 6/1500 for C 900k [0.18, 0.87]%. Time: mean over successful runs.</div>
+</div>
+
+<h3>A. Experiment 1: tray control at a preset speed</h3>
+<p>With a fixed tray, tip-overs grow quickly with speed: 0.2%, 15.6% and 35.6% at 0.6, 0.9 and 1.2 m/s, mostly while braking. With the feedforward tray no tip-over occurred at any speed (0 of 1500 runs). Removing the preview term, as in the firmware, changed none of the 1500 outcomes, so the simple IMU-only law is sufficient in our model. The remaining failures of A are collisions: at 1.2 m/s, 27.5% of the encounters with a pedestrian at a blind doorway end in a collision. At 0.6 m/s the preset had no observed failure but needs 20.7 s.</p>
+
+<h3>B. Experiment 2: learned speed (A vs. B)</h3>
+<p>After 300k steps all three B seeds completed all 500 cases in 13.6 s on average, 34% less time than the 0.6 m/s preset. After 900k steps B became faster (13.0 s, 37% less than the preset) but collided in 7 of 1500 runs (0.47%). Either way B is far safer than the fastest preset (10.4% collisions) at a cost of less than one second. Fig. 2 explains why. In runs with no pedestrian, B slows to 0.65–0.78 m/s before a blind doorway but keeps 1.07–1.12 m/s before an open doorway on the same layouts. Because pedestrian timing is identical for both, the policy slows down <i>because it cannot see</i>: occlusion-aware caution emerged from the reward without any doorway rule, consistently over seeds and training lengths. The open-doorway column confirms where the risk lies: when the pedestrian is visible early, B never collided (0 of 714 runs over both training lengths) and C only 3 times in 714, whereas the 1.2 m/s preset still collided in 11.8% of such encounters, because it reaches the doorway too fast for the brake to stop it outside the pedestrian's path.</p>
+
+<h3>C. Why the preset collides</h3>
+<p>Most collisions of the preset happen with the robot already standing still: the brake fires once the pedestrian is visible, but the robot stops inside the doorway zone, in the path of a pedestrian who does not yield. To check that our conclusions do not depend on this rule, we re-ran all test cases with an alternative rule that does not brake once the robot is inside the zone (Table III). The collision counts of the preset barely change (52 → 42 at 1.2 m/s), now at about 1 m/s instead of at rest, and the learned policies keep exactly the same counts. B's advantage therefore comes from its approach speed, not from the brake rule.</p>
+<div class="keep">
+<div class="cap">Table III<br>Collisions in 500 test cases under two brake rules</div>
+<table>
+<thead><tr><th class="l">Controller</th><th>Default rule<br>(stopped at contact)</th><th>No brake in<br>doorway zone</th></tr></thead>
+<tbody>
+<tr><td class="l">A FF 0.9</td><td>14 (14)</td><td>14</td></tr>
+<tr><td class="l">A FF 1.2</td><td>52 (40)</td><td>42</td></tr>
+<tr class="sep"><td class="l">B, 300k (3 seeds)</td><td>0 (0)</td><td>0</td></tr>
+<tr><td class="l">C, 300k (3 seeds)</td><td>38 (33)</td><td>38</td></tr>
+<tr><td class="l">B, 900k (3 seeds)</td><td>7 (7)</td><td>7</td></tr>
+<tr><td class="l">C, 900k (3 seeds)</td><td>6 (5)</td><td>6</td></tr>
+</tbody>
+</table>
+<div class="tnote">Learned groups: total over 3 seeds × 500 cases. Parentheses: collisions in which the robot was standing still at contact.</div>
+</div>
+
+<h3>D. Joint speed and tray control (B vs. C)</h3>
+<p>After 300k steps, C collided in 2.5% of the cases (35 of 38 at blind doorways) because it slowed less (0.85 m/s), and we initially concluded that tray learning did not help. Training three times longer removed this gap: at 900k steps C collides in 0.40% of the cases and B in 0.47%, with overlapping confidence intervals, and C is 0.27 s slower. With the feedforward tray already keeping the cup safe, the extra tray actions offer little to gain and mainly make learning slower; at equal budget, joint control neither helps nor hurts in our model. The validation curves (Fig. 3) show the slower learning directly: C's return stays below B's throughout training, and its collision rate falls more slowly.</p>
+</div>
+
+<div class="span">
+<img src="final_fig/approach_3seeds_900k.png" alt="Approach speed at blind and open doorways">
+<div class="figcap"><b>Fig. 2.</b> Mean speed approaching the doorway on 100 no-pedestrian layouts, each run with a blind (red) and an open (blue) doorway; band: range over three seeds (900k steps). The preset (A) ignores the doorway; the learned policies (B, C) slow down before the blind doorway only.</div>
+</div>
+
+<div class="cols">
+<div class="keep">
+<img src="final_fig/training_curves.png" alt="Validation curves" style="width:100%;display:block">
+<div class="figcap"><b>Fig. 3.</b> Validation collision rate and return during training (900k steps; mean and range over three seeds; moving average over three evaluations of 100 episodes each).</div>
+</div>
+<div class="keep">
+<div class="cap">Table IV<br>Collision % in 300 blind-doorway encounters per condition</div>
+<table>
+<thead><tr><th class="l">Controller</th><th>Nominal</th><th>Fast<br>ped.</th><th>Late<br>ped.</th><th>Fast +<br>late</th><th>μ = 0.2</th><th>Wet<br>patch</th></tr></thead>
+<tbody>
+<tr><td class="l">A fixed 1.2</td><td>7.0<sup>*</sup></td><td>3.0<sup>*</sup></td><td>30.7<sup>*</sup></td><td>97.3</td><td>23.0</td><td>17.3<sup>*</sup></td></tr>
+<tr><td class="l">A FF 0.6</td><td>0.0</td><td>0.0</td><td>59.0</td><td>25.0</td><td>0.0</td><td>0.0</td></tr>
+<tr><td class="l">A FF 1.2</td><td>19.0</td><td>3.3</td><td>47.0</td><td>97.7</td><td>23.0</td><td>23.0</td></tr>
+<tr class="sep"><td class="l">B, 300k</td><td>0.8±0.9</td><td>0.0</td><td>60.3±9.3</td><td>23.7±5.2</td><td>0.8±0.9</td><td>0.9±1.0</td></tr>
+<tr><td class="l">B, 900k</td><td>1.7±0.3</td><td>0.0</td><td>69.9±6.8</td><td>35.2±8.7</td><td>1.9±0.3</td><td>1.9±0.3</td></tr>
+<tr><td class="l">C, 300k</td><td>6.9±1.5</td><td>0.0</td><td>74.3±9.7</td><td>59.1±5.8</td><td>7.6±1.8</td><td>7.6±1.8</td></tr>
+<tr><td class="l">C, 900k</td><td>2.1±2.3</td><td>0.0</td><td>66.3±1.0</td><td>39.9±11.3</td><td>2.6±2.0</td><td>2.4±2.1</td></tr>
+</tbody>
+</table>
+<div class="tnote">Fast: 1.4–2.0 m/s (training 0.8–1.4). Late: starts walking 0.8–1.5 m before the robot reaches the doorway (training 1.5–4 m). μ: floor friction coefficient; wet patch: μ = 0.2 over 1–2 m ending before the doorway. <sup>*</sup>Fixed tray also tips: 62.7, 34.3, 19.0 and 5.7% in these columns; 0% on the μ = 0.2 floor. No feedforward-tray controller tipped a cup in any condition.</div>
+</div>
+
+<h3>E. Robustness to conditions not seen in training</h3>
+<p>Table IV reports the encounters with a pedestrian at a blind doorway, a harder set than Table II, where only 28% of the cases are such encounters. On it the learned policies collide in 1–7% of the runs, still well below the 1.2 m/s preset (19%), and the ordering of the controllers is unchanged. Faster pedestrians are easy: they clear the lane before the robot arrives. A slippery floor changes almost nothing for the learned policies, which approach slowly and rarely need full braking; for the fixed tray it removes tip-overs, because the floor itself limits the deceleration, but raises collisions from 7% to 23%. A pedestrian who starts very late defeats every controller, including the 0.6 m/s preset (59%): the robot is already beside the doorway when the person appears, and a non-yielding pedestrian walks into it. Avoiding these cases needs slower approaches than any controller learned, or a pedestrian who reacts, which our model does not include.</p>
+
+<h3>F. Hardware status</h3>
+<p>Both decks are built and wired (Fig. 1). On the bench, the servos follow commanded angles, the motors run through the DRV8871 drivers, and the ESP32 reads acceleration from the IMU. During bring-up the tray module was driven by a separate ESP32 board; the final robot uses the ESP32-S3 as the single controller. Not yet done: mounting the tray module on the chassis, running the feedforward loop on the robot, and trials with a cup. The real-robot comparison of fixed and feedforward trays therefore remains open.</p>
+
+<h2>VI. Conclusion</h2>
+<p>We built a closed-loop simulator for a delivery robot that carries a freestanding cup on an active tray past an occluded doorway, and compared preset speeds with learned speed and joint speed-and-tray policies on held-out cases with confidence intervals and three seeds. The gravity-feedforward tray removed every simulated tip-over, also in its IMU-only firmware form. A SAC speed policy learned on its own to slow down before blind doorways while staying fast before open ones; it was 34–37% faster than the only preset with no observed failure and collided in at most 0.5% of the cases, against 10.4% for the fastest preset. Learning the tray angles as well matched, but did not beat, learning the speed alone once both had the same training budget; our earlier conclusion that it hurt was a training-budget effect.</p>
+<p><b>Limitations.</b> All results are from simulation, with one non-yielding adult pedestrian, one doorway, a simplified friction model without lateral sliding, and a reward whose weights fix the speed-risk trade-off. A late-appearing pedestrian defeats every controller.</p>
+<p><b>Future work.</b> On the hardware: mount the tray on the chassis, run the IMU-only feedforward on the ESP32-S3, calibrate the IMU axes, and measure the servo delay and rate and the drive lag (with the encoders) to check the simulator's randomization ranges; then compare fixed and feedforward trays with a real cup under repeated braking. In simulation: add reactive and multiple pedestrians, train with late appearances, and compare against model predictive control (MPC). A standard MPC plans only around what it can see, so it would need an explicit worst-case pedestrian behind the doorway, the very rule our policy learned from reward. Comparing the two is the natural next step.</p>
+
+<h2>References</h2>
+<div class="refs">
+<p>[1] L. Winner, “Do artifacts have politics?” <i>Daedalus</i>, vol. 109, no. 1, pp. 121–136, 1980.</p>
+<p>[2] J. Stoyanovich, M. Sloane, and F. Arif Khan, “Who lives, who dies, who decides?” <i>We are AI Comics</i>, vol. 3, 2021.</p>
+<p>[3] L. Moriello, L. Biagiotti, C. Melchiorri, and A. Paoli, “Manipulating liquids with robots: A sloshing-free solution,” <i>Control Engineering Practice</i>, vol. 78, pp. 129–141, 2018.</p>
+<p>[4] P. F. Orzechowski, A. Meyer, and M. Lauer, “Tackling occlusions &amp; limited sensor range with set-based safety verification,” in <i>Proc. IEEE ITSC</i>, 2018.</p>
+<p>[5] M. Bouton, A. Nakhaei, K. Fujimura, and M. J. Kochenderfer, “Safe reinforcement learning with scene decomposition for navigating complex urban environments,” in <i>Proc. IEEE IV</i>, 2019.</p>
+<p>[6] T. Haarnoja, A. Zhou, P. Abbeel, and S. Levine, “Soft actor-critic: Off-policy maximum entropy deep reinforcement learning with a stochastic actor,” in <i>Proc. ICML</i>, PMLR vol. 80, pp. 1861–1870, 2018.</p>
+<p>[7] A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, and N. Dormann, “Stable-Baselines3: Reliable reinforcement learning implementations,” <i>JMLR</i>, vol. 22, no. 268, pp. 1–8, 2021.</p>
+<p>[8] X. B. Peng, M. Andrychowicz, W. Zaremba, and P. Abbeel, “Sim-to-real transfer of robotic control with dynamics randomization,” in <i>Proc. IEEE ICRA</i>, 2018.</p>
+</div>
+</div>
+
+</body>
+</html>

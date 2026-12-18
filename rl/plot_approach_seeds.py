@@ -1,6 +1,7 @@
 """Fig. 1 of the report: approach speed at blind vs open doorways, A (1.2 m/s) and B/C over 3 seeds.
 
-    python -m rl.plot_approach_seeds        # expects runs/groupB_s0..s2 and runs/groupC_s0..s2
+    python -m rl.plot_approach_seeds              # runs/groupB_s0..s2, runs/groupC_s0..s2
+    python -m rl.plot_approach_seeds _900k        # runs/groupB_900k_s0..s2, runs/groupC_900k_s0..s2
 
 Uses the same 100 no-pedestrian approach cases as rl.evaluate_delivery; writes results/approach_3seeds.png.
 """
@@ -8,6 +9,8 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import sys
+
 import numpy as np
 
 from control.reference import PresetSpeed
@@ -15,6 +18,7 @@ from rl.evaluate_delivery import BINS, approach_cases, load_model, run_episode
 from sim.delivery_env import DeliveryConfig, DeliveryEnv
 
 N = 100
+TAG = sys.argv[1] if len(sys.argv) > 1 else ""
 cases = approach_cases(N)
 
 
@@ -33,7 +37,7 @@ panels.append(("A: preset 1.2 m/s", [curves(ff, PresetSpeed(ff, 1.2))]))
 for g in ("B", "C"):
     runs = []
     for s in range(3):
-        _, env, pol = load_model(f"runs/group{g}_s{s}")
+        _, env, pol = load_model(f"runs/group{g}{TAG}_s{s}")
         runs.append(curves(env, pol))
     title = "B: learned speed + feedforward tray" if g == "B" else "C: learned speed + residual tray"
     panels.append((title + " (3 seeds)", runs))
@@ -59,5 +63,6 @@ axes[0].legend(fontsize=8, loc="lower left")
 fig.suptitle(f"Approach speed without a pedestrian: same {N} layouts, blind vs open doorway (band = range over seeds)",
              fontsize=9)
 fig.tight_layout()
-fig.savefig("results/approach_3seeds.png", dpi=200)
-print("Wrote results/approach_3seeds.png")
+out = f"results/approach_3seeds{TAG}.png"
+fig.savefig(out, dpi=200)
+print("Wrote", out)

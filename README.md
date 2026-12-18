@@ -128,6 +128,29 @@ python -m rl.aggregate_seeds results/summary_<time>.csv results/episodes_<time>.
 python -m rl.plot_approach_seeds                                                                              # Fig. 1
 ```
 
+## Reproducing the final report (Tables II–IV, Figs. 2–3)
+
+In addition to the commands above (300k-step runs):
+
+```bash
+for g in B C; do for s in 0 1 2; do
+  python -m rl.train_delivery --group $g --seed $s --timesteps 900000 --n-envs 8 --name group${g}_900k_s$s
+done; done
+python -m rl.evaluate_delivery --n-test 500 --cruise 1.2 \
+  --model runs/groupB_900k_s0 --model runs/groupB_900k_s1 --model runs/groupB_900k_s2 \
+  --model runs/groupC_900k_s0 --model runs/groupC_900k_s1 --model runs/groupC_900k_s2   # Table I, 900k rows
+python -m rl.plot_approach_seeds _900k                                                   # approach-speed figure
+python -m rl.robustness --model runs/groupB_s0 ... --out results/robustness.csv          # Table II (seeds 70000+)
+python -m rl.robustness --tray-ablation --out results/tray_ablation.csv                  # feedforward without preview
+python -m rl.brake_rule --out results/brake_rule.csv                                    # Table III, two brake rules
+python -m rl.plot_training                                                               # Fig. 3, validation curves
+```
+
+`rl/robustness.py` tests conditions never used in training: faster and later pedestrians, a low-friction
+floor and a slippery patch before the doorway (`DeliveryParams.floor_mu`, `wet_patch`), and the IMU-only
+feedforward used by the firmware (`ff_preview=False`). `DeliveryParams.brake_in_zone=False` gives the
+alternative emergency-brake rule discussed in Section V-C. All options default to the training setup.
+
 ## Planned experiments
 
 1. **Tray control at a preset speed:** fixed vs. feedforward tray under the same

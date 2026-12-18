@@ -178,6 +178,11 @@ class DeliveryParams:
                                                                    delay_steps=4, max_angle_deg=15.0))
     motor_tau: float = 0.12  # s, drive lag between commanded and actual acceleration
     susp_gain: float = 0.01  # rad of chassis tilt per m/s^2 (squat / dive / body roll)
+    # Robustness tests only (never randomized in training, unknown to the robot):
+    floor_mu: float | None = None  # tire-floor friction coefficient; None = no traction limit
+    wet_patch: tuple[float, float, float] | None = None  # (start s, end s, friction) of a slippery patch
+    brake_in_zone: bool = True  # False: no emergency brake once the robot front is inside the doorway zone
+    ff_preview: bool = True  # False: feedforward from the filtered IMU only, as in the ESP32 firmware
 
     @classmethod
     def sample(cls, rng: np.random.Generator, max_tilt_deg: float = 15.0) -> "DeliveryParams":
@@ -278,8 +283,18 @@ class DeliverySim:
         gap = self.dist_to_door - CLEAR_LONG
         if gap < -2 * CLEAR_LONG:  # already past
             return False
+        if gap <= 0.0 and not self.params.brake_in_zone:  # stopping here would block the pedestrian's path
+            return False
         stop = self.v * self.v / (2 * A_EBRAKE) + self.v * REACTION_TIME + 0.15
         return gap <= stop
+
+    def traction_limit(self) -> float:
+        """Largest horizontal acceleration the floor supports at the current position, m/s^2."""
+        mu = self.params.floor_mu
+        patch = self.params.wet_patch
+        if patch is not None and patch[0] <= self.s <= patch[1]:
+            mu = patch[2]
+        return math.inf if mu is None else mu * G
 
     def feedforward_command(self) -> np.ndarray:
         """Inner-loop gravity feedforward: servo angle that aligns the cup with g - a.
@@ -293,6 +308,8 @@ class DeliverySim:
         a_x = self.acc_filt[0] + (self.a_cmd - self.acc_filt[0]) * (1.0 - math.exp(-lead / tau))
         v_ahead = max(0.0, self.v + self.a_x * lead)
         a_y = v_ahead * v_ahead * self.layout.curvature(self.s + self.v * lead)
+        if not self.params.ff_preview:
+            a_x, a_y = self.acc_filt[0], self.acc_filt[1]
         a_z = self.acc_filt[2]
         target = np.arctan2(np.array([a_x, a_y]), G + a_z)
         meas_tilt = self.chassis_tilt() + self.rng.normal(0.0, np.deg2rad(0.3), 2)
@@ -330,6 +347,10 @@ class DeliverySim:
             if self.v <= 0.0 and self.a_cmd < 0.0:
                 self.a_cmd = 0.0
             self.a_x += alpha_drive * (self.a_cmd - self.a_x)
+            grip = self.traction_limit()
+            if grip < math.inf:  # friction circle: cornering uses part of the available grip
+                a_max = math.sqrt(max(0.0, grip * grip - self.a_y * self.a_y))
+                self.a_x = min(a_max, max(-a_max, self.a_x))
             v_new = min(V_MAX, max(0.0, self.v + self.a_x * dt))
             a_long = (v_new - self.v) / dt
             self.s += 0.5 * (self.v + v_new) * dt
@@ -337,6 +358,8 @@ class DeliverySim:
             self.a_x = a_long if v_new in (0.0, V_MAX) else self.a_x
             self.kappa += alpha_drive * (self.layout.curvature(self.s) - self.kappa)
             self.a_y = self.v * self.v * self.kappa
+            if grip < math.inf:
+                self.a_y = min(grip, max(-grip, self.a_y))
 
             # Bumps -> heave acceleration and chassis pitch through the suspension.
             zf = self.layout.ground_height(self.s + WHEELBASE / 2)

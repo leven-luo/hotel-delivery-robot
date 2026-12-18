@@ -473,7 +473,11 @@ svg .done { stroke: var(--ok); } svg .wip { stroke: var(--warn); stroke-dasharra
     $("#tlabel").textContent = `t = ${t.toFixed(2)} s`;
   }
   addEventListener("resize", draw);
-  setScen(0);
+  // optional deep link: ?s=<scenario index>&t=<seconds>&f=<highlighted run>
+  const qp = new URLSearchParams(location.search);
+  setScen(Math.min(+(qp.get("s") || 0), D.scenarios.length - 1));
+  if (qp.has("f")) focus = +qp.get("f");
+  if (qp.has("t")) { t = Math.min(+qp.get("t"), T); draw(); }
 })();
 </script>
 </body>

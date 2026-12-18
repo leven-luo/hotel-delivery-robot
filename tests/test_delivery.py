@@ -131,5 +131,44 @@ class DeliveryEnvTest(unittest.TestCase):
             self.assertTrue(info["success"], info)
 
 
+class RobustnessOptionsTest(unittest.TestCase):
+    """Optional test conditions: traction limit, wet patch and the alternative brake rule."""
+
+    def _run(self, params, ped=None, v=1.2, steps=100):
+        from sim.delivery import DeliverySim, Layout, PedestrianScenario
+
+        sim = DeliverySim(Layout(l1=8.0, door_s=5.0), ped or PedestrianScenario(present=False), params)
+        acc = []
+        for _ in range(steps):
+            sim.advance(v, None, 0.04)
+            acc.append((sim.s, abs(sim.a_x)))
+            if sim.done:
+                break
+        return sim, acc
+
+    def test_low_friction_limits_acceleration(self):
+        from sim.delivery import DeliveryParams
+        from sim.dynamics import G
+
+        _, acc = self._run(DeliveryParams(floor_mu=0.1))
+        self.assertLessEqual(max(a for _, a in acc), 0.1 * G + 1e-9)
+
+    def test_wet_patch_only_acts_inside(self):
+        from sim.delivery import DeliveryParams
+
+        _, dry = self._run(DeliveryParams())
+        _, wet = self._run(DeliveryParams(wet_patch=(50.0, 51.0, 0.1)))
+        self.assertEqual(dry, wet)
+
+    def test_no_brake_inside_zone_option(self):
+        from sim.delivery import CLEAR_LONG, DeliveryParams, PedestrianScenario
+
+        for flag in (True, False):
+            sim, _ = self._run(DeliveryParams(brake_in_zone=flag), PedestrianScenario(present=True), steps=1)
+            sim.s, sim.v = sim.layout.door_s - CLEAR_LONG + 0.05, 1.0  # front just inside the zone
+            sim.ped.started, sim.ped.y = True, -0.6
+            self.assertEqual(sim._ebrake_needed(), flag)
+
+
 if __name__ == "__main__":
     unittest.main()

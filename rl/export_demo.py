@@ -26,25 +26,25 @@ B_RUN = "runs/groupB_s0"
 
 SCENARIOS = [
     {
+        "id": "tray",
+        "title": "Tray: fixed vs feedforward",
+        "note": "Same preset speed (1.2 m/s) and the same emergency stop; only the tray controller differs.",
+        "seed": 10006, "blind": None, "ped": None,
+        "runs": [("A_fixed:1.2", "A · fixed tray"), ("A_ff:1.2", "A · feedforward tray")],
+    },
+    {
         "id": "ped",
-        "title": "Pedestrian steps out of a blind doorway",
+        "title": "Speed: preset vs learned, pedestrian at a blind doorway",
         "note": "Same test case (seed 10013). A drives a preset 1.2 m/s profile; B is the learned SAC speed policy.",
         "seed": 10013, "blind": None, "ped": None,
         "runs": [("A_ff:1.2", "A · preset 1.2 m/s"), ("B", "B · learned speed (SAC)")],
     },
     {
         "id": "blind",
-        "title": "No pedestrian: blind vs open doorway",
+        "title": "Why B slows: no pedestrian, blind vs open doorway",
         "note": "Same layout, nobody in the doorway. Only the doorway type differs, and only B's behavior changes.",
         "seed": 10013, "blind": None, "ped": False,
         "runs": [("B@blind", "B · blind doorway"), ("B@open", "B · open (glass) doorway")],
-    },
-    {
-        "id": "tray",
-        "title": "Fixed tray vs feedforward tray",
-        "note": "Same preset speed (1.2 m/s) and the same emergency stop; only the tray controller differs.",
-        "seed": 10006, "blind": None, "ped": None,
-        "runs": [("A_fixed:1.2", "A · fixed tray"), ("A_ff:1.2", "A · feedforward tray")],
     },
 ]
 
